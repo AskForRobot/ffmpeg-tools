@@ -9,6 +9,31 @@ const root = __dirname;
 const port = Number(process.env.PORT || 8765);
 const authorizedDirectories = new Map();
 let lastDirectory = path.join(require('node:os').homedir(), 'Downloads');
+const buildFadeFilter = (count, duration, durations) => {
+  const parts = [];
+  const width = '1920';
+  const height = '1080';
+  for (let index = 0; index < count; index++) {
+    parts.push(`[${index}:v:0]settb=AVTB,setpts=PTS-STARTPTS,scale=w=${width}:h=${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v${index}]`);
+    parts.push(`[${index}:a:0]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0[a${index}]`);
+  }
+  let video = '[v0]';
+  let audio = '[a0]';
+  let elapsed = durations[0];
+  for (let index = 1; index < count; index++) {
+    const nextVideo = `[vx${index}]`;
+    const nextAudio = `[ax${index}]`;
+    const offset = Math.max(0, elapsed - duration).toFixed(3);
+    parts.push(`${video}[v${index}]xfade=transition=fade:duration=${duration.toFixed(3)}:offset=${offset}${nextVideo}`);
+    parts.push(`${audio}[a${index}]acrossfade=d=${duration.toFixed(3)}:c1=tri:c2=tri${nextAudio}`);
+    elapsed += durations[index] - duration;
+    video = nextVideo;
+    audio = nextAudio;
+  }
+  parts.push(`${video}format=yuv420p[vout]`);
+  parts.push(`${audio}anull[aout]`);
+  return parts.join(';');
+};
 const tokenFor = (directory) => {
   let token = authorizedDirectories.get(directory);
   if (!token) {
@@ -72,7 +97,7 @@ const server = http.createServer(async (req, res) => {
     try { request = await readJson(req, 2_000_000); } catch (error) {
       return sendJson(res, error.message === 'Request too large' ? 413 : 400, { error: error.message });
     }
-    const { directory, directoryToken, files, output } = request;
+    const { directory, directoryToken, files, output, transition = 'copy', fadeDuration = 0.6 } = request;
     if (typeof directory !== 'string' || !path.isAbsolute(directory) || !Array.isArray(files) || files.length < 2 || files.length > 100 || files.some((name) => typeof name !== 'string' || path.basename(name) !== name || !name.toLowerCase().endsWith('.mp4')) || typeof output !== 'string' || path.basename(output) !== output || !output.toLowerCase().endsWith('.mp4')) {
       return sendJson(res, 400, { error: 'Invalid paths, filenames, or file count' });
     }
@@ -81,32 +106,47 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 403, { error: '目录授权已失效，请重新选择视频文件夹。' });
     }
     if (files.includes(output)) return sendJson(res, 400, { error: '输出文件名不能与任何输入视频相同。' });
+    if (!['copy', 'fade'].includes(transition) || (transition === 'fade' && (!Number.isFinite(fadeDuration) || fadeDuration < 0.1 || fadeDuration > 3))) return sendJson(res, 400, { error: '无效的拼接模式或淡化时长（须为 0.1–3 秒）。' });
 
     let listPath;
     try {
       const directoryStat = await fs.stat(resolvedDirectory);
       if (!directoryStat.isDirectory()) throw new Error('所选路径不是文件夹。');
+      const metadata = await Promise.all(files.map(async (name) => {
+        const probe = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', path.join(resolvedDirectory, name)], { shell: false });
+        let stdout = '';
+        for await (const chunk of probe.stdout) stdout += chunk;
+        const code = await new Promise((resolve) => probe.once('close', resolve));
+        const duration = Number(stdout.trim());
+        if (code !== 0 || !Number.isFinite(duration) || duration <= 0) throw new Error(`无法读取视频时长：${name}`);
+        return duration;
+      }));
+      if (transition === 'fade' && metadata.some((duration) => duration <= fadeDuration)) throw new Error('淡化时长必须短于每个视频片段；请缩短淡化时长或选择快速无损模式。');
       for (const name of files) {
         const stat = await fs.stat(path.join(resolvedDirectory, name));
         if (!stat.isFile()) throw new Error(`不是文件：${name}`);
       }
-      listPath = path.join(resolvedDirectory, `.mp4-joiner-${process.pid}-${Date.now()}.txt`);
-      const contents = files.map((name) => `file '${name.replaceAll("'", "'\\''")}'`).join('\n') + '\n';
-      await fs.writeFile(listPath, contents, { flag: 'wx' });
+      if (transition === 'copy') {
+        listPath = path.join(resolvedDirectory, `.mp4-joiner-${process.pid}-${Date.now()}.txt`);
+        const contents = files.map((name) => `file '${name.replaceAll("'", "'\\''")}'`).join('\n') + '\n';
+        await fs.writeFile(listPath, contents, { flag: 'wx' });
+      }
     } catch (error) {
       if (listPath) await fs.rm(listPath, { force: true }).catch(() => {});
       return sendJson(res, 400, { error: `无法准备输入视频：${error.message}` });
     }
-    const args = ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', path.basename(listPath), '-c', 'copy', '-movflags', '+faststart', output];
+    const args = transition === 'copy'
+      ? ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', path.basename(listPath), '-c', 'copy', '-movflags', '+faststart', output]
+      : ['-hide_banner', '-y', ...files.flatMap((name) => ['-i', path.join(resolvedDirectory, name)]), '-filter_complex', buildFadeFilter(files.length, fadeDuration, metadata), '-map', '[vout]', '-map', '[aout]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output];
     const child = spawn('ffmpeg', args, { cwd: resolvedDirectory, shell: false });
     let stderr = '';
     child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
     child.once('error', async (error) => {
-      await fs.rm(listPath, { force: true }).catch(() => {});
+      if (listPath) await fs.rm(listPath, { force: true }).catch(() => {});
       if (!res.headersSent) sendJson(res, 500, { error: `无法启动 FFmpeg：${error.message}` });
     });
     child.once('close', async (code) => {
-      await fs.rm(listPath, { force: true }).catch(() => {});
+      if (listPath) await fs.rm(listPath, { force: true }).catch(() => {});
       if (res.headersSent) return;
       sendJson(res, code === 0 ? 200 : 500, code === 0 ? { ok: true, output } : { error: `FFmpeg 合并失败（退出码 ${code}）：${stderr}` });
     });
