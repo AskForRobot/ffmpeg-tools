@@ -1,0 +1,9 @@
+{
+  "name": "mp4-joiner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local desktop app to concatenate MP4 videos with FFmpeg",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
