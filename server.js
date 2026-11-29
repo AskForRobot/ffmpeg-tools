@@ -116,12 +116,19 @@ const server = http.createServer(async (req, res) => {
       const directoryStat = await fs.stat(resolvedDirectory);
       if (!directoryStat.isDirectory()) throw new Error('所选路径不是文件夹。');
       const metadata = await Promise.all(files.map(async (name) => {
-        const probe = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', path.join(resolvedDirectory, name)], { shell: false });
-        let stdout = '';
-        for await (const chunk of probe.stdout) stdout += chunk;
-        const code = await new Promise((resolve) => probe.once('close', resolve));
-        const duration = Number(stdout.trim());
-        if (code !== 0 || !Number.isFinite(duration) || duration <= 0) throw new Error(`无法读取视频时长：${name}`);
+        const duration = await new Promise((resolve, reject) => {
+          const probe = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', path.join(resolvedDirectory, name)], { shell: false });
+          let stdout = '';
+          let stderr = '';
+          probe.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+          probe.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+          probe.once('error', reject);
+          probe.once('close', (code) => {
+            const value = Number(stdout.trim());
+            if (code !== 0 || !Number.isFinite(value) || value <= 0) reject(new Error(stderr.trim() || `无法读取视频时长：${name}`));
+            else resolve(value);
+          });
+        });
         return duration;
       }));
       if (transition === 'fade' && metadata.some((duration) => duration <= fadeDuration)) throw new Error('淡化时长必须短于每个视频片段；请缩短淡化时长或选择快速无损模式。');
