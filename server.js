@@ -83,10 +83,12 @@ const server = http.createServer(async (req, res) => {
     try {
       const selected = await runAppleScript(`POSIX path of (choose folder with prompt "选择包含待合并 MP4 的文件夹" default location (POSIX file "${lastDirectory.replaceAll('"', '\\"')}"))`);
       const directory = path.resolve(selected);
-      lastDirectory = directory;
       const stat = await fs.stat(directory);
       if (!stat.isDirectory()) throw new Error('所选路径不是文件夹。');
-      return sendJson(res, 200, { directory, token: tokenFor(directory) });
+      lastDirectory = directory;
+      const token = tokenFor(directory);
+      authorizedDirectories.set(directory, token);
+      return sendJson(res, 200, { directory, token });
     } catch (error) {
       if (error.message.includes('User canceled') || error.message.includes('Folder selection cancelled')) return sendJson(res, 200, { cancelled: true });
       return sendJson(res, 400, { error: error.message });
@@ -109,6 +111,7 @@ const server = http.createServer(async (req, res) => {
     if (!['copy', 'fade'].includes(transition) || (transition === 'fade' && (!Number.isFinite(fadeDuration) || fadeDuration < 0.1 || fadeDuration > 3))) return sendJson(res, 400, { error: '无效的拼接模式或淡化时长（须为 0.1–3 秒）。' });
 
     let listPath;
+    let metadata = [];
     try {
       const directoryStat = await fs.stat(resolvedDirectory);
       if (!directoryStat.isDirectory()) throw new Error('所选路径不是文件夹。');
