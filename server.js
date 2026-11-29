@@ -10,6 +10,9 @@ const port = Number(process.env.PORT || 8765);
 const authorizedDirectories = new Map();
 let lastDirectory = path.join(require('node:os').homedir(), 'Downloads');
 const buildFadeFilter = (count, duration, durations) => {
+  if (durations.length !== count || durations.some((value) => !Number.isFinite(value) || value <= 0)) {
+    throw new Error('视频时长数据无效，无法计算转场。');
+  }
   const parts = [];
   const width = '1920';
   const height = '1080';
@@ -115,7 +118,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const directoryStat = await fs.stat(resolvedDirectory);
       if (!directoryStat.isDirectory()) throw new Error('所选路径不是文件夹。');
-      const metadata = await Promise.all(files.map(async (name) => {
+      metadata = await Promise.all(files.map(async (name) => {
         const duration = await new Promise((resolve, reject) => {
           const probe = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', path.join(resolvedDirectory, name)], { shell: false });
           let stdout = '';
