@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MP4 拼接小工具</title>
+<title>FFmpge tools</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8edf7;background:#10141d}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:28px}.app{width:min(720px,100%);background:#191f2b;border:1px solid #2d3545;border-radius:18px;padding:28px;box-shadow:0 24px 80px #0005}h1{font-size:25px;margin:0 0 8px}.sub{color:#9ca9bc;margin:0 0 23px}.drop{border:1.5px dashed #586781;border-radius:13px;padding:28px;text-align:center;cursor:pointer}.drop:hover,.drop.drag{border-color:#8b9fff;background:#222a3b}.drop strong{display:block;margin-bottom:6px}.drop span{font-size:13px;color:#9ca9bc}input[type=file]{display:none}.toolbar{display:flex;align-items:center;justify-content:space-between;margin:19px 0 10px;color:#aab5c7;font-size:14px}.list{display:grid;gap:8px;max-height:260px;overflow:auto}.item{display:flex;gap:12px;align-items:center;background:#222a38;border-radius:10px;padding:11px 12px}.num{color:#93a6ff;width:23px}.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.size{color:#8f9bad;font-size:12px;white-space:nowrap}.item button,.small{border:0;background:transparent;color:#aeb9cb;cursor:pointer;font-size:18px}.item button:disabled{opacity:.3;cursor:default}.item button:hover,.small:hover{color:white}.actions{display:flex;gap:10px;margin-top:20px}.actions button{border:1px solid #394356;background:#252d3c;color:#e8edf7;border-radius:9px;padding:10px 14px;cursor:pointer}.actions button:hover{background:#303b50}.primary{flex:1;background:#7187ff!important;border-color:#7187ff!important;color:#111629!important;font-weight:650}.primary:disabled{opacity:.45;cursor:not-allowed}.output{display:flex;gap:10px;align-items:center;margin-top:15px}.output label{font-size:13px;color:#aab5c7;white-space:nowrap}.output input,.output select{width:100%;min-width:0;background:#111722;color:#e8edf7;border:1px solid #394356;border-radius:8px;padding:10px}.output[hidden]{display:none}.status{min-height:20px;color:#aab5c7;font-size:13px;margin:14px 0 0}.hint{font-size:12px;color:#78869b;line-height:1.55;margin-top:15px}.empty{padding:16px;text-align:center;border-radius:10px;background:#151a24;color:#77849a;font-size:13px}
 </style>
 </head>
 <body>
 <main class="app">
-<h1>MP4 拼接</h1><p class="sub">按列表顺序合并多个视频，文件不会上传。</p>
+<h1>FFmpge tools</h1><p class="sub">本地 FFmpeg 工具箱：视频拼接、首帧及尾帧抽取，文件不会上传。</p>
+<h2>视频拼接</h2>
 <div class="drop" id="drop"><strong>拖放视频到这里</strong><span>或点击选择文件（支持多个 MP4）</span><input id="picker" type="file" accept="video/mp4,.mp4" multiple></div>
 <div class="toolbar"><span>拼接顺序 <span id="count">(0)</span></span><button class="small" id="clear" type="button">清空</button></div>
 <div class="list" id="list"></div>
@@ -20,6 +21,15 @@
 <div class="actions"><button id="add" type="button">＋ 添加视频</button><button class="primary" id="merge" type="button" disabled>确认并合并</button></div>
 <p class="status" id="status" role="status"></p>
 <p class="hint">快速无损模式不重新编码、速度快，但片段间是硬切；交叉淡化会重新编码，速度较慢、画质可能略有损失，时长按每处切换计算。文件在本机处理，不会上传。确认时选择包含视频的文件夹。</p>
+<hr style="border:0;border-top:1px solid #394356;margin:28px 0">
+<h2>抽取首帧 / 尾帧</h2>
+<div class="actions"><button id="chooseFrameVideo" type="button">选择一个 MP4</button><span id="frameVideoName" class="hint">尚未选择视频</span></div>
+<input id="framePicker" type="file" accept="video/mp4,.mp4">
+<div class="output"><label for="framePosition">抽取位置</label><select id="framePosition"><option value="first">首帧</option><option value="last">尾帧</option></select></div>
+<div class="output"><label for="frameOutput">输出图片名</label><input id="frameOutput" value="first-frame.png"></div>
+<div class="actions"><button id="extractFrame" class="primary" type="button" disabled>确认并抽取</button></div>
+<p id="frameStatus" class="status" role="status"></p>
+<p class="hint">图片以原视频分辨率保存为 PNG，保存在所选视频文件夹，不覆盖已有图片。尾帧通过完整解码取得最后一帧，长视频可能需要等待。</p>
 </main>
 <script>
 const files=[];let directoryToken='';const transition=document.querySelector('#transition'),fadeSettings=document.querySelector('#fadeSettings');transition.onchange=()=>fadeSettings.hidden=transition.value!=='fade';const picker=document.querySelector('#picker'),drop=document.querySelector('#drop'),list=document.querySelector('#list'),count=document.querySelector('#count'),merge=document.querySelector('#merge'),status=document.querySelector('#status');
@@ -29,6 +39,28 @@ function render(){count.textContent=`(${files.length})`;merge.disabled=files.len
 document.querySelector('#clear').onclick=()=>{files.length=0;status.textContent='';render()};for(const ev of ['dragenter','dragover'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')});for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')});drop.addEventListener('drop',e=>addFiles(e.dataTransfer.files));
 merge.onclick=async()=>{const name=document.querySelector('#outName').value.trim()||'merged.mp4';if(!/^[^/\\]+\.mp4$/i.test(name)){status.textContent='请使用有效的 MP4 文件名（不能包含路径分隔符）';return}const fadeDuration=Number(document.querySelector('#fadeDuration').value);if(transition.value==='fade'&&(!Number.isFinite(fadeDuration)||fadeDuration<0.1||fadeDuration>3)){status.textContent='淡化时长必须在 0.1 到 3 秒之间';return}if(files.some(f=>f.name===name)){status.textContent='输出文件名不能与输入视频相同，请换一个名称';return}merge.disabled=true;status.textContent='请选择包含这些视频的文件夹…';try{const selectionResponse=await fetch('/api/choose-directory');const selection=await selectionResponse.json();if(!selectionResponse.ok)throw new Error(selection.error||'选择文件夹失败');if(selection.cancelled){status.textContent='已取消选择文件夹';return}const response=await fetch('/api/concat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({directory:selection.directory,directoryToken:selection.token,files:files.map(f=>f.name),output:name,transition:transition.value,fadeDuration})});const result=await response.json();if(!response.ok)throw new Error(result.error||'FFmpeg 合并失败');status.textContent=`合并完成：${name}`}catch(e){status.textContent=e.message||String(e)}finally{merge.disabled=files.length<2}};
 render();
+const framePicker=document.querySelector('#framePicker'),framePosition=document.querySelector('#framePosition'),frameOutput=document.querySelector('#frameOutput'),extractFrame=document.querySelector('#extractFrame'),frameStatus=document.querySelector('#frameStatus');
+let frameFile=null;
+const defaultFrameName=()=>{frameOutput.value=(frameFile?frameFile.name.replace(/\.mp4$/i,''):'video')+(framePosition.value==='first'?'-first.png':'-last.png')};
+document.querySelector('#chooseFrameVideo').onclick=()=>framePicker.click();
+framePicker.onchange=()=>{frameFile=framePicker.files[0]||null;document.querySelector('#frameVideoName').textContent=frameFile?frameFile.name:'尚未选择视频';extractFrame.disabled=!frameFile;defaultFrameName();frameStatus.textContent=''};
+framePosition.onchange=defaultFrameName;
+extractFrame.onclick=async()=>{
+  if(!frameFile)return;
+  const output=frameOutput.value.trim();
+  if(!/^[^/\\\\]+\.png$/i.test(output)){frameStatus.textContent='请输入不含路径的 PNG 文件名';return}
+  extractFrame.disabled=true;
+  frameStatus.textContent='请选择包含这个视频的文件夹…';
+  try{
+    const response=await fetch('/api/choose-directory');const selection=await response.json();
+    if(!response.ok)throw new Error(selection.error||'选择文件夹失败');
+    if(selection.cancelled){frameStatus.textContent='已取消';return}
+    frameStatus.textContent=framePosition.value==='last'?'正在解码并抽取尾帧，请稍候…':'正在抽取首帧…';
+    const resultResponse=await fetch('/api/extract-frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({directory:selection.directory,directoryToken:selection.token,file:frameFile.name,position:framePosition.value,output})});
+    const result=await resultResponse.json();if(!resultResponse.ok)throw new Error(result.error||'抽取失败');
+    frameStatus.textContent=`已保存：${selection.directory}/${result.output}`;
+  }catch(error){frameStatus.textContent=error.message||String(error)}finally{extractFrame.disabled=!frameFile}
+};
 </script>
 </body>
 </html>

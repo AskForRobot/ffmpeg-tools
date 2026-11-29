@@ -4,6 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { URL } = require('node:url');
+const os = require('node:os');
 
 const root = __dirname;
 const port = Number(process.env.PORT || 8765);
@@ -70,6 +71,17 @@ const runAppleScript = (script) => new Promise((resolve, reject) => {
   });
 });
 
+const runFFmpeg = (args) => new Promise((resolve, reject) => {
+  const child = spawn('ffmpeg', ['-hide_banner', '-nostdin', ...args], { shell: false });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
+  child.once('error', reject);
+  child.once('close', (code) => {
+    if (code === 0) resolve();
+    else reject(new Error(`FFmpeg 失败（退出码 ${code}）：${stderr}`));
+  });
+});
+
 const server = http.createServer(async (req, res) => {
   const host = req.headers.host;
   if (host !== `127.0.0.1:${port}`) {
@@ -95,6 +107,39 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       if (error.message.includes('User canceled') || error.message.includes('Folder selection cancelled')) return sendJson(res, 200, { cancelled: true });
       return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/extract-frame') {
+    let tempDirectory;
+    try {
+      const { directory, directoryToken, file, position, output } = await readJson(req, 16384);
+      if (typeof directory !== 'string' || !path.isAbsolute(directory) ||
+          typeof file !== 'string' || path.basename(file) !== file || !file.toLowerCase().endsWith('.mp4') ||
+          !['first', 'last'].includes(position) || typeof output !== 'string' ||
+          path.basename(output) !== output || /[\\\\\r\n\0]/.test(output) || !output.toLowerCase().endsWith('.png')) {
+        return sendJson(res, 400, { error: '请选择 MP4、首帧或尾帧，以及不含路径的 PNG 输出文件名。' });
+      }
+      const resolvedDirectory = path.resolve(directory);
+      if (!directoryToken || authorizedDirectories.get(resolvedDirectory) !== directoryToken) {
+        return sendJson(res, 403, { error: '目录授权已失效，请重新选择视频文件夹。' });
+      }
+      const input = path.join(resolvedDirectory, file);
+      if (!(await fs.stat(input)).isFile()) throw new Error('所选视频不是文件。');
+      tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'ffmpge-frame-'));
+      const image = path.join(tempDirectory, 'frame.png');
+      // Decode in display order; update=1 retains the actual final decoded frame.
+      // This is slower than approximate end seeking, but works for VFR and short clips.
+      const args = ['-y', '-i', input, '-map', '0:v:0', '-an', '-sn', '-dn'];
+      if (position === 'first') args.push('-frames:v', '1');
+      args.push('-fps_mode', 'passthrough', '-update', '1', image);
+      await runFFmpeg(args);
+      await fs.copyFile(image, path.join(resolvedDirectory, output), require('node:fs').constants.COPYFILE_EXCL);
+      return sendJson(res, 200, { ok: true, output });
+    } catch (error) {
+      console.error('Frame extraction failed:', error.message);
+      return sendJson(res, 400, { error: error.code === 'EEXIST' ? '输出图片已存在，请换一个文件名，原文件未覆盖。' : error.message });
+    } finally {
+      if (tempDirectory) await fs.rm(tempDirectory, { recursive: true, force: true }).catch(() => {});
     }
   }
   if (req.method === 'POST' && url.pathname === '/api/concat') {
@@ -178,6 +223,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`MP4 Joiner ready at http://127.0.0.1:${port}`);
+  console.log(`FFmpge tools ready at http://127.0.0.1:${port}`);
   console.log('FFmpeg is invoked locally; selected videos are not uploaded.');
 });

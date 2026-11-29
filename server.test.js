@@ -21,7 +21,7 @@ test('HTTP merge uses probed durations for crossfade and keeps serving after err
     const listening = new Promise((resolve) => { resolveListening = resolve; });
     const sandbox = {
       __dirname,
-      console: { log() {} },
+      console: { log() {}, error() {} },
       process: { env: { PORT: '0' }, pid: process.pid },
       require(name) {
         if (name === 'node:http') return { ...http, createServer(handler) {
@@ -61,6 +61,26 @@ test('HTTP merge uses probed durations for crossfade and keeps serving after err
     assert.equal(invalid.status, 400);
     const copy = await merge({ transition: 'copy', output: 'copy.mp4' });
     assert.equal(copy.status, 200, JSON.stringify(copy.body));
+    const extract = async (position, output) => {
+      const response = await fetch(`${base}/api/extract-frame`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ directory, directoryToken: selection.token, file: 'copy.mp4', position, output }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    for (const position of ['first', 'last']) {
+      const output = `${position}.png`;
+      const image = await extract(position, output);
+      assert.equal(image.status, 200, JSON.stringify(image.body));
+      const pixels = cp.execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(directory, output), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+      assert.equal(pixels.length, 160 * 120 * 3);
+      if (position === 'first') assert.ok(pixels[0] > 200 && pixels[2] < 50, 'first frame should be red');
+      else assert.ok(pixels[2] > 200 && pixels[0] < 50, 'last frame should be blue');
+    }
+    const existing = await fs.readFile(path.join(directory, 'first.png'));
+    assert.equal((await extract('last', 'first.png')).status, 400);
+    assert.deepEqual(await fs.readFile(path.join(directory, 'first.png')), existing, 'existing image must not be overwritten');
+    assert.equal((await extract('first', '../escape.png')).status, 400);
     assert.equal((await fetch(base)).status, 200);
   } finally {
     if (server) {
