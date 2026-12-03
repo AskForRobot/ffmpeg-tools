@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FFmpge tools</title>
+<title>FFmpeg tools</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8edf7;background:#10141d}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:28px}.app{width:min(720px,100%);background:#191f2b;border:1px solid #2d3545;border-radius:18px;padding:28px;box-shadow:0 24px 80px #0005}h1{font-size:25px;margin:0 0 8px}.sub{color:#9ca9bc;margin:0 0 23px}.drop{border:1.5px dashed #586781;border-radius:13px;padding:28px;text-align:center;cursor:pointer}.drop:hover,.drop.drag{border-color:#8b9fff;background:#222a3b}.drop strong{display:block;margin-bottom:6px}.drop span{font-size:13px;color:#9ca9bc}input[type=file]{display:none}.toolbar{display:flex;align-items:center;justify-content:space-between;margin:19px 0 10px;color:#aab5c7;font-size:14px}.list{display:grid;gap:8px;max-height:260px;overflow:auto}.item{display:flex;gap:12px;align-items:center;background:#222a38;border-radius:10px;padding:11px 12px}.num{color:#93a6ff;width:23px}.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.size{color:#8f9bad;font-size:12px;white-space:nowrap}.item button,.small{border:0;background:transparent;color:#aeb9cb;cursor:pointer;font-size:18px}.item button:disabled{opacity:.3;cursor:default}.item button:hover,.small:hover{color:white}.actions{display:flex;gap:10px;margin-top:20px}.actions button{border:1px solid #394356;background:#252d3c;color:#e8edf7;border-radius:9px;padding:10px 14px;cursor:pointer}.actions button:hover{background:#303b50}.primary{flex:1;background:#7187ff!important;border-color:#7187ff!important;color:#111629!important;font-weight:650}.primary:disabled{opacity:.45;cursor:not-allowed}.output{display:flex;gap:10px;align-items:center;margin-top:15px}.output label{font-size:13px;color:#aab5c7;white-space:nowrap}.output input,.output select{width:100%;min-width:0;background:#111722;color:#e8edf7;border:1px solid #394356;border-radius:8px;padding:10px}.output[hidden]{display:none}.status{min-height:20px;color:#aab5c7;font-size:13px;margin:14px 0 0}.hint{font-size:12px;color:#78869b;line-height:1.55;margin-top:15px}.empty{padding:16px;text-align:center;border-radius:10px;background:#151a24;color:#77849a;font-size:13px}
 </style>
 </head>
 <body>
 <main class="app">
-<h1>FFmpge tools</h1><p class="sub">本地 FFmpeg 工具箱：视频拼接、首帧及尾帧抽取，文件不会上传。</p>
+<h1>FFmpeg tools</h1><p class="sub">本地 FFmpeg 工具箱：视频拼接、片段截取、首帧及尾帧抽取。文件上传到本机临时目录处理，结果可直接下载。</p>
 <h2>视频拼接</h2>
 <div class="drop" id="drop"><strong>拖放视频到这里</strong><span>或点击选择文件（支持多个 MP4）</span><input id="picker" type="file" accept="video/mp4,.mp4" multiple></div>
 <div class="toolbar"><span>拼接顺序 <span id="count">(0)</span></span><button class="small" id="clear" type="button">清空</button></div>
@@ -20,7 +20,17 @@
 <div class="output" id="fadeSettings" hidden><label for="fadeDuration">淡化时长（秒）</label><input id="fadeDuration" type="number" value="0.6" min="0.1" max="3" step="0.1"><span class="hint">较短片段请调低，且须短于每个片段。</span></div>
 <div class="actions"><button id="add" type="button">＋ 添加视频</button><button class="primary" id="merge" type="button" disabled>确认并合并</button></div>
 <p class="status" id="status" role="status"></p>
-<p class="hint">快速无损模式不重新编码、速度快，但片段间是硬切；交叉淡化会重新编码，速度较慢、画质可能略有损失，时长按每处切换计算。文件在本机处理，不会上传。确认时选择包含视频的文件夹。</p>
+<p class="hint">快速无损模式不重新编码、速度快，但片段间是硬切；交叉淡化会重新编码，速度较慢、画质可能略有损失，时长按每处切换计算。文件会上传到本机临时目录（约 6 小时后自动清理），处理完可直接下载结果。</p>
+<hr style="border:0;border-top:1px solid #394356;margin:28px 0">
+<h2>截取视频片段</h2>
+<div class="actions"><button id="chooseTrimVideo" type="button">选择一个 MP4</button><span id="trimVideoName" class="hint">尚未选择视频</span></div>
+<input id="trimPicker" type="file" accept="video/mp4,.mp4">
+<div class="output"><label for="trimStart">开始时间</label><input id="trimStart" type="text" inputmode="text" value="00:00" placeholder="分:秒，例如 01:23"></div>
+<div class="output"><label for="trimEnd">结束时间</label><input id="trimEnd" type="text" inputmode="text" value="00:05" placeholder="分:秒，例如 01:28"></div>
+<div class="output"><label for="trimOutput">输出视频名</label><input id="trimOutput" value="clip.mp4"></div>
+<div class="actions"><button id="trimVideo" class="primary" type="button" disabled>确认并截取</button></div>
+<p id="trimStatus" class="status" role="status"></p>
+<p class="hint">时间按“分:秒”填写，例如 01:23 表示 1 分 23 秒；也可以输入纯秒数（83）或“时:分:秒”（00:01:23）。结束时间须晚于开始时间。片段将无损截取并保存在临时目录；截取点可能对齐到附近关键帧，不会覆盖已有文件。</p>
 <hr style="border:0;border-top:1px solid #394356;margin:28px 0">
 <h2>抽取首帧 / 尾帧</h2>
 <div class="actions"><button id="chooseFrameVideo" type="button">选择一个 MP4</button><span id="frameVideoName" class="hint">尚未选择视频</span></div>
@@ -29,7 +39,7 @@
 <div class="output"><label for="frameOutput">输出图片名</label><input id="frameOutput" value="first-frame.png"></div>
 <div class="actions"><button id="extractFrame" class="primary" type="button" disabled>确认并抽取</button></div>
 <p id="frameStatus" class="status" role="status"></p>
-<p class="hint">图片以原视频分辨率保存为 PNG，保存在所选视频文件夹，不覆盖已有图片。尾帧通过完整解码取得最后一帧，长视频可能需要等待。</p>
+<p class="hint">图片以原视频分辨率保存为 PNG，处理完可直接下载。尾帧通过完整解码取得最后一帧，长视频可能需要等待。</p>
 </main>
 <script>
 const files=[];let directoryToken='';const transition=document.querySelector('#transition'),fadeSettings=document.querySelector('#fadeSettings');transition.onchange=()=>fadeSettings.hidden=transition.value!=='fade';const picker=document.querySelector('#picker'),drop=document.querySelector('#drop'),list=document.querySelector('#list'),count=document.querySelector('#count'),merge=document.querySelector('#merge'),status=document.querySelector('#status');
@@ -37,8 +47,35 @@ document.querySelector('#add').onclick=()=>picker.click();drop.onclick=()=>picke
 function addFiles(items){for(const f of items){if(!f.name.toLowerCase().endsWith('.mp4'))continue;if(!files.some(x=>x.name===f.name&&x.size===f.size&&x.lastModified===f.lastModified))files.push(f)}render()}
 function render(){count.textContent=`(${files.length})`;merge.disabled=files.length<2;list.replaceChildren();if(!files.length){const e=document.createElement('div');e.className='empty';e.textContent='还没有添加视频';list.append(e);return}files.forEach((f,i)=>{const row=document.createElement('div');row.className='item';const n=document.createElement('span');n.className='num';n.textContent=String(i+1).padStart(2,'0');const name=document.createElement('span');name.className='name';name.textContent=f.name;name.title=f.name;const size=document.createElement('span');size.className='size';size.textContent=f.size<1048576?`${(f.size/1024).toFixed(0)} KB`:`${(f.size/1048576).toFixed(1)} MB`;const up=document.createElement('button');up.textContent='↑';up.title='上移';up.disabled=i===0;up.onclick=()=>{[files[i-1],files[i]]=[files[i],files[i-1]];render()};const down=document.createElement('button');down.textContent='↓';down.title='下移';down.disabled=i===files.length-1;down.onclick=()=>{[files[i+1],files[i]]=[files[i],files[i+1]];render()};const remove=document.createElement('button');remove.textContent='×';remove.title='移除';remove.onclick=()=>{files.splice(i,1);render()};row.append(n,name,size,up,down,remove);list.append(row)})}
 document.querySelector('#clear').onclick=()=>{files.length=0;status.textContent='';render()};for(const ev of ['dragenter','dragover'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')});for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')});drop.addEventListener('drop',e=>addFiles(e.dataTransfer.files));
-merge.onclick=async()=>{const name=document.querySelector('#outName').value.trim()||'merged.mp4';if(!/^[^/\\]+\.mp4$/i.test(name)){status.textContent='请使用有效的 MP4 文件名（不能包含路径分隔符）';return}const fadeDuration=Number(document.querySelector('#fadeDuration').value);if(transition.value==='fade'&&(!Number.isFinite(fadeDuration)||fadeDuration<0.1||fadeDuration>3)){status.textContent='淡化时长必须在 0.1 到 3 秒之间';return}if(files.some(f=>f.name===name)){status.textContent='输出文件名不能与输入视频相同，请换一个名称';return}merge.disabled=true;status.textContent='请选择包含这些视频的文件夹…';try{const selectionResponse=await fetch('/api/choose-directory');const selection=await selectionResponse.json();if(!selectionResponse.ok)throw new Error(selection.error||'选择文件夹失败');if(selection.cancelled){status.textContent='已取消选择文件夹';return}const response=await fetch('/api/concat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({directory:selection.directory,directoryToken:selection.token,files:files.map(f=>f.name),output:name,transition:transition.value,fadeDuration})});const result=await response.json();if(!response.ok)throw new Error(result.error||'FFmpeg 合并失败');status.textContent=`合并完成：${name}`}catch(e){status.textContent=e.message||String(e)}finally{merge.disabled=files.length<2}};
+async function newSession(){const r=await fetch('/api/session',{method:'POST'});const d=await r.json();if(!r.ok)throw new Error(d.error||'创建上传会话失败');return d.sessionId}
+function upload(sid,file,onProgress){return new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('PUT','/api/session/'+sid+'/'+encodeURIComponent(file.name));xhr.upload.onprogress=e=>{if(onProgress&&e.lengthComputable)onProgress(e.loaded/e.total)};xhr.onload=()=>{let d={};try{d=JSON.parse(xhr.responseText)}catch(_){};(xhr.status>=200&&xhr.status<300)?resolve(d):reject(new Error(d.error||('上传失败（HTTP '+xhr.status+'）')))};xhr.onerror=()=>reject(new Error('上传失败：网络中断'));xhr.send(file)})}
+async function uploadAll(sid,list,report){const names=[];for(let i=0;i<list.length;i++){report(`正在上传 ${i+1}/${list.length}：${list[i].name}`);await upload(sid,list[i],p=>report(`正在上传 ${i+1}/${list.length}：${list[i].name} ${Math.round(p*100)}%`));names.push(list[i].name)}return names}
+function addLink(el,url,label){if(!url)return;const a=document.createElement('a');a.href=url;a.textContent=label;a.style.marginLeft='8px';a.style.color='#8b9fff';el.append(a)}
+merge.onclick=async()=>{
+  const name=document.querySelector('#outName').value.trim()||'merged.mp4';
+  if(!/^[^/\\]+\.mp4$/i.test(name)){status.textContent='请使用有效的 MP4 文件名（不能包含路径分隔符）';return}
+  const fadeDuration=Number(document.querySelector('#fadeDuration').value);
+  if(transition.value==='fade'&&(!Number.isFinite(fadeDuration)||fadeDuration<0.1||fadeDuration>3)){status.textContent='淡化时长必须在 0.1 到 3 秒之间';return}
+  if(files.some(f=>f.name===name)){status.textContent='输出文件名不能与输入视频相同，请换一个名称';return}
+  if(new Set(files.map(f=>f.name)).size!==files.length){status.textContent='存在同名文件，请先重命名后再上传';return}
+  merge.disabled=true;status.textContent='';
+  try{
+    const sid=await newSession();
+    const names=await uploadAll(sid,files,t=>{status.textContent=t});
+    status.textContent='正在合并…';
+    const response=await fetch('/api/concat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:sid,files:names,output:name,transition:transition.value,fadeDuration})});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'FFmpeg 合并失败');
+    status.textContent=`合并完成：${result.output}`;addLink(status,result.downloadUrl,'下载');
+  }catch(e){status.textContent=e.message||String(e)}finally{merge.disabled=files.length<2}
+};
 render();
+const trimPicker=document.querySelector('#trimPicker'),trimStart=document.querySelector('#trimStart'),trimEnd=document.querySelector('#trimEnd'),trimOutput=document.querySelector('#trimOutput'),trimButton=document.querySelector('#trimVideo'),trimStatus=document.querySelector('#trimStatus');
+let trimFile=null;
+document.querySelector('#chooseTrimVideo').onclick=()=>trimPicker.click();
+trimPicker.onchange=()=>{trimFile=trimPicker.files[0]||null;document.querySelector('#trimVideoName').textContent=trimFile?trimFile.name:'尚未选择视频';trimButton.disabled=!trimFile;if(trimFile)trimOutput.value=trimFile.name.replace(/\.mp4$/i,'')+'-clip.mp4';trimStatus.textContent=''};
+const parseTime=value=>{const s=value.trim();if(/^\d+(?:\.\d+)?$/.test(s))return Number(s);const parts=s.split(':');if(parts.length===2&&parts.every(p=>/^\d+(?:\.\d+)?$/.test(p))){const minutes=Number(parts[0]),seconds=Number(parts[1]);return seconds<60?minutes*60+seconds:NaN}if(parts.length===3&&parts.every(p=>/^\d+(?:\.\d+)?$/.test(p))){const hours=Number(parts[0]),minutes=Number(parts[1]),seconds=Number(parts[2]);return minutes<60&&seconds<60?hours*3600+minutes*60+seconds:NaN}return NaN};
+trimButton.onclick=async()=>{if(!trimFile)return;const start=parseTime(trimStart.value),end=parseTime(trimEnd.value),output=trimOutput.value.trim();if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start){trimStatus.textContent='请填写有效时间，结束时间须大于开始时间';return}if(!/^[^/\\\\]+\.mp4$/i.test(output)){trimStatus.textContent='请输入不含路径的 MP4 文件名';return}if(output===trimFile.name){trimStatus.textContent='输出文件名不能与输入视频相同';return}trimButton.disabled=true;trimStatus.textContent='';try{const sid=await newSession();await upload(sid,trimFile,p=>trimStatus.textContent=`正在上传 ${Math.round(p*100)}%`);trimStatus.textContent='正在截取视频片段…';const resultResponse=await fetch('/api/trim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:sid,file:trimFile.name,start,end,output})});const result=await resultResponse.json();if(!resultResponse.ok)throw new Error(result.error||'截取失败');trimStatus.textContent=`已保存：${result.output}`;addLink(trimStatus,result.downloadUrl,'下载')}catch(error){trimStatus.textContent=error.message||String(error)}finally{trimButton.disabled=!trimFile}};
 const framePicker=document.querySelector('#framePicker'),framePosition=document.querySelector('#framePosition'),frameOutput=document.querySelector('#frameOutput'),extractFrame=document.querySelector('#extractFrame'),frameStatus=document.querySelector('#frameStatus');
 let frameFile=null;
 const defaultFrameName=()=>{frameOutput.value=(frameFile?frameFile.name.replace(/\.mp4$/i,''):'video')+(framePosition.value==='first'?'-first.png':'-last.png')};
@@ -49,16 +86,14 @@ extractFrame.onclick=async()=>{
   if(!frameFile)return;
   const output=frameOutput.value.trim();
   if(!/^[^/\\\\]+\.png$/i.test(output)){frameStatus.textContent='请输入不含路径的 PNG 文件名';return}
-  extractFrame.disabled=true;
-  frameStatus.textContent='请选择包含这个视频的文件夹…';
+  extractFrame.disabled=true;frameStatus.textContent='';
   try{
-    const response=await fetch('/api/choose-directory');const selection=await response.json();
-    if(!response.ok)throw new Error(selection.error||'选择文件夹失败');
-    if(selection.cancelled){frameStatus.textContent='已取消';return}
+    const sid=await newSession();
+    await upload(sid,frameFile,p=>frameStatus.textContent=`正在上传 ${Math.round(p*100)}%`);
     frameStatus.textContent=framePosition.value==='last'?'正在解码并抽取尾帧，请稍候…':'正在抽取首帧…';
-    const resultResponse=await fetch('/api/extract-frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({directory:selection.directory,directoryToken:selection.token,file:frameFile.name,position:framePosition.value,output})});
+    const resultResponse=await fetch('/api/extract-frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:sid,file:frameFile.name,position:framePosition.value,output})});
     const result=await resultResponse.json();if(!resultResponse.ok)throw new Error(result.error||'抽取失败');
-    frameStatus.textContent=`已保存：${selection.directory}/${result.output}`;
+    frameStatus.textContent=`已保存：${result.output}`;addLink(frameStatus,result.downloadUrl,'下载');
   }catch(error){frameStatus.textContent=error.message||String(error)}finally{extractFrame.disabled=!frameFile}
 };
 </script>
