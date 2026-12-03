@@ -1,8 +1,8 @@
 {
-  "name": "ffmpge-tools",
+  "name": "ffmpeg-tools",
   "version": "1.0.0",
   "private": true,
-  "description": "FFmpge tools: local FFmpeg video merging and first/last frame extraction",
+  "description": "FFmpeg tools: local FFmpeg video merging and first/last frame extraction",
   "scripts": {
     "start": "node server.js",
     "test": "node --test server.test.js"
